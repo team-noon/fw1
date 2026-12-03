@@ -27,6 +27,3 @@ extern void SystemCoreClockUpdate(void);
 #endif
 
 #endif /*__CH32V00X_SYSTEM_H */
-
-
-

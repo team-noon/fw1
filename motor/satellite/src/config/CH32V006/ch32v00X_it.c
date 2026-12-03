@@ -11,8 +11,8 @@
 *******************************************************************************/
 #include <ch32v00X_it.h>
 
-void _comms_irq(void);
 void _sensor_irq(void);
+void _led_irq(void);
 
 void NMI_Handler(void) __attribute__((interrupt("WCH-Interrupt-fast")));
 void HardFault_Handler(void) __attribute__((interrupt("WCH-Interrupt-fast")));
@@ -22,16 +22,15 @@ void HardFault_Handler(void) { NVIC_SystemReset(); while (1); }
 
 // ################################
 
-void TIM2_IRQHandler(void) __attribute__((interrupt("WCH-Interrupt-fast")));
-
 void DMA1_Channel1_IRQHandler(void) __attribute__((interrupt("WCH-Interrupt-fast")));
+void DMA1_Channel5_IRQHandler(void) __attribute__((interrupt("WCH-Interrupt-fast")));
 
 // ################################
 
-void TIM2_IRQHandler(void) {
-  _comms_irq();
-}
-
 void DMA1_Channel1_IRQHandler(void) {
   _sensor_irq();
+}
+
+void DMA1_Channel5_IRQHandler(void) {
+  _led_irq();
 }

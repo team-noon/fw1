@@ -52,7 +52,6 @@ build/$(TARGET_MCU): stdlib compiler $(OBJS) src/config/${TARGET_MCU}
 	@echo "\033[94m-> Building Project\033[0m"
 	@mkdir -p build
 	$(CC) -march=rv32ec -mabi=ilp32e -msmall-data-limit=0 -msave-restore -Os -fmessage-length=0 -fsigned-char -ffunction-sections -fdata-sections -fno-common -Wunused -Wuninitialized  -g -T "src/config/${TARGET_MCU}/Link.ld" -nostartfiles -Xlinker --gc-sections $(PARAMS) -o build/$(TARGET_MCU).elf src/config/${TARGET_MCU}/startup.S $(CH32STDLIB)/$(TARGET_MCU)/lib/*.o -O --specs=nano.specs --specs=nosys.specs -lm
-# 
 
 # generate flashable file
 build/$(TARGET_MCU).hex: stdlib compiler build/$(TARGET_MCU)

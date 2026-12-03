@@ -15,5 +15,3 @@
 #include "debug.h"
 
 #endif /* __CH32V00X_IT_H */
-
-

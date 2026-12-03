@@ -3,30 +3,22 @@
 
 #include <math.h>
 
-// pin X: PA2, A0
-// pin Y: PA1, A1
-// sleep pin: PD0
-
-#define ADC_MIDPOINT 2048.0f
-#define STARTUP_SAMPLES 5
-
 struct {
   u16 A[2];
-  u8 start_samples;
-  volatile float angle;
+  sensor_callback_t callback;
 } _data_sensor = {0};
 
 void sensor_init() {
-  // init GPIO
-  GPIO_InitTypeDef GPIO_InitStructure = {0};
+  // init gpio
   RCC_PB2PeriphClockCmd(RCC_PB2Periph_GPIOA | RCC_PB2Periph_GPIOD, ENABLE);
-  
+
+  GPIO_InitTypeDef GPIO_InitStructure = {0};
   GPIO_InitStructure.GPIO_Pin = GPIO_Pin_0; // sleep
   GPIO_InitStructure.GPIO_Mode = GPIO_Mode_Out_PP;
   GPIO_InitStructure.GPIO_Speed = GPIO_Speed_30MHz;
   GPIO_Init(GPIOD, &GPIO_InitStructure);
   GPIO_WriteBit(GPIOD, GPIO_Pin_0, Bit_SET); // put to sleep
-  
+
   GPIO_InitStructure.GPIO_Pin = GPIO_Pin_2; // PX
   GPIO_InitStructure.GPIO_Mode = GPIO_Mode_AIN;
   GPIO_InitStructure.GPIO_Speed = GPIO_Speed_30MHz;
@@ -37,12 +29,12 @@ void sensor_init() {
   GPIO_InitStructure.GPIO_Speed = GPIO_Speed_30MHz;
   GPIO_Init(GPIOA, &GPIO_InitStructure);
 
-  // init DMA
-  DMA_InitTypeDef DMA_InitStructure = {0};
-
+  // init dma
   RCC_HBPeriphClockCmd(RCC_HBPeriph_DMA1, ENABLE);
 
   DMA_DeInit(DMA1_Channel1);
+
+  DMA_InitTypeDef DMA_InitStructure = {0};
   DMA_InitStructure.DMA_PeripheralBaseAddr = (u32)&ADC1->RDATAR;
   DMA_InitStructure.DMA_MemoryBaseAddr = (u32)_data_sensor.A;
   DMA_InitStructure.DMA_DIR = DMA_DIR_PeripheralSRC;
@@ -52,24 +44,12 @@ void sensor_init() {
   DMA_InitStructure.DMA_PeripheralDataSize = DMA_PeripheralDataSize_HalfWord;
   DMA_InitStructure.DMA_MemoryDataSize = DMA_MemoryDataSize_HalfWord;
   DMA_InitStructure.DMA_Mode = DMA_Mode_Circular;
-  DMA_InitStructure.DMA_Priority = DMA_Priority_VeryHigh;
+  DMA_InitStructure.DMA_Priority = DMA_Priority_High;
   DMA_InitStructure.DMA_M2M = DMA_M2M_Disable;
   DMA_Init(DMA1_Channel1, &DMA_InitStructure);
 
-  // config DMA IRQ
-  NVIC_InitTypeDef NVIC_InitStructure = {0};
-
-  NVIC_InitStructure.NVIC_IRQChannel = DMA1_Channel1_IRQn;
-  NVIC_InitStructure.NVIC_IRQChannelPreemptionPriority = 1;
-  NVIC_InitStructure.NVIC_IRQChannelSubPriority = 0;
-  NVIC_InitStructure.NVIC_IRQChannelCmd = ENABLE;
-  NVIC_Init(&NVIC_InitStructure);
-
-  DMA_ITConfig(DMA1_Channel1, DMA_IT_TC, ENABLE);
-  DMA_Cmd(DMA1_Channel1, ENABLE);
-
-  // init ADC
-  ADC_InitTypeDef  ADC_InitStructure = {0};
+  // init adc
+  ADC_InitTypeDef ADC_InitStructure = {0};
   RCC_PB2PeriphClockCmd(RCC_PB2Periph_ADC1, ENABLE);
   RCC_ADCCLKConfig(RCC_PCLK2_Div8);
 
@@ -87,12 +67,24 @@ void sensor_init() {
 
   ADC_ExternalTrigConvCmd(ADC1, ENABLE);
 
-  ADC_DMACmd(ADC1, DISABLE);
-  ADC_Cmd(ADC1, DISABLE);
+  ADC_BufferCmd(ADC1, DISABLE); // TODO check, moved
 
-  ADC_BufferCmd(ADC1, DISABLE);
+  ADC_DMACmd(ADC1, ENABLE);
+  ADC_Cmd(ADC1, ENABLE);
 
-  // init TIM
+  // config irq
+  NVIC_InitTypeDef NVIC_InitStructure = {0};
+
+  NVIC_InitStructure.NVIC_IRQChannel = DMA1_Channel1_IRQn;
+  NVIC_InitStructure.NVIC_IRQChannelPreemptionPriority = 0;
+  NVIC_InitStructure.NVIC_IRQChannelSubPriority = 0;
+  NVIC_InitStructure.NVIC_IRQChannelCmd = ENABLE;
+  NVIC_Init(&NVIC_InitStructure);
+
+  DMA_ITConfig(DMA1_Channel1, DMA_IT_TC, ENABLE);
+  DMA_Cmd(DMA1_Channel1, ENABLE);
+
+  // init timer
   RCC_PB1PeriphClockCmd(RCC_PB1Periph_TIM2, ENABLE);
 
   TIM_CounterModeConfig(TIM2, TIM_CounterMode_Up);
@@ -100,54 +92,42 @@ void sensor_init() {
   TIM_PrescalerConfig(TIM2, 48 - 1, TIM_PSCReloadMode_Immediate);
   TIM_SetAutoreload(TIM2, 1000 - 1);
 
-  TIM_Cmd(TIM2, ENABLE); // note: shared resource
+  TIM_Cmd(TIM2, DISABLE);
 }
 
-void sensor_start() {
+void sensor_start(sensor_callback_t callback) {
   DMA_ClearITPendingBit(DMA1_IT_TC1);
 
   GPIO_WriteBit(GPIOD, GPIO_Pin_0, Bit_RESET); // exit from sleep
 
-  _data_sensor.start_samples = 0;
-  
-  ADC_DMACmd(ADC1, ENABLE);
-  ADC_Cmd(ADC1, ENABLE);
-  
-  // TIM_Cmd(TIM2, ENABLE); // note: shared resource
+  _data_sensor.callback = callback;
+
+  TIM_Cmd(TIM2, ENABLE);
 }
 
 void sensor_stop() {
   wait(!DMA_GetITStatus(DMA1_IT_TC1), 2);
-  
-  ADC_DMACmd(ADC1, DISABLE);
-  ADC_Cmd(ADC1, DISABLE);
-  
-  // TIM_Cmd(TIM2, DISABLE); // note: shared resource
-  GPIO_WriteBit(GPIOD, GPIO_Pin_0, Bit_SET); // put to sleep
-}
 
-float sensor_angle() {
-  return _data_sensor.angle;
+  TIM_Cmd(TIM2, DISABLE);
+  GPIO_WriteBit(GPIOD, GPIO_Pin_0, Bit_SET); // put to sleep
 }
 
 void _sensor_irq(void) {
   if (DMA_GetITStatus(DMA1_IT_TC1)) {
-    if (_data_sensor.start_samples < STARTUP_SAMPLES)
-      _data_sensor.start_samples++;
-    else {
-      uint16_t px = _data_sensor.A[0];
-      uint16_t py = _data_sensor.A[1];
-
-      float x = (float)px - 2446.0f;
-      float y = (float)py - 2157.0f;
-
-      float angle = atan2f(y, x);
-
-      if (angle < 0.0f)
-          angle += 2.0f * M_PI;
-      _data_sensor.angle = angle;
-    }
-    
     DMA_ClearITPendingBit(DMA1_IT_TC1);
+
+    uint16_t px = _data_sensor.A[0];
+    uint16_t py = _data_sensor.A[1];
+
+    float x = (float)px - 2446.0f;
+    float y = (float)py - 2157.0f;
+
+    float angle = atan2f(y, x);
+
+    if (angle < 0.0f)
+      angle += 2.0f * M_PI;
+
+    if (_data_sensor.callback != NULL)
+      _data_sensor.callback(angle);
   }
 }
